@@ -214,7 +214,9 @@ function weekStats(mon) {
   const acts = D.acts.filter(a => a.date >= mon && a.date < fin);
   const actMin = acts.reduce((a, x) => a + (x.min || 0), 0), actKcal = acts.reduce((a, x) => a + x.kcal, 0);
   const feels = [0, 1, 2, 3, 4, 5, 6].map(i => D.feels[addDays(mon, i)] || '');
-  const best = done.length ? done.reduce((a, x) => Math.abs(x.bud - x.ate) < Math.abs(a.bud - a.ate) ? x : a) : null;
+  /* Journée la plus équilibrée : parmi les jours DANS l'objectif, celle qui s'en approche le plus. */
+  const dans = done.filter(x => x.ate <= x.bud * 1.05);
+  const best = dans.length ? dans.reduce((a, x) => Math.abs(x.bud - x.ate) < Math.abs(a.bud - a.ate) ? x : a) : null;
   return { g, days, done, avg, ok, net, sweets, actMin, actKcal, feels, best };
 }
 const dayName = d => toD(d).toLocaleDateString('fr-FR', { weekday: 'long' });
@@ -222,21 +224,26 @@ function recapStats(mon) {
   const s = weekStats(mon), parJour = {};
   s.sweets.forEach(e => parJour[e.date] = (parJour[e.date] || 0) + 1);
   const top = Object.entries(parJour).sort((a, b) => b[1] - a[1])[0];
-  return { jours_notes: s.done.length, jours_objectif: s.ok, moyenne_kcal: Math.round(s.avg), objectif: s.g, douceurs: s.sweets.length,
-    jour_le_plus_gourmand: top ? dayName(top[0]) + ' (' + top[1] + ')' : '', activite_min: s.actMin, kcal_brulees: s.actKcal,
-    journee_la_plus_equilibree: s.best ? dayName(s.best.d) : '' };
+  const kcalJour = s.done.slice().sort((a, b) => (b.ate - b.bud) - (a.ate - a.bud))[0];
+  return { jours_notes: s.done.length, jours_objectif: s.ok, moyenne_kcal: Math.round(s.avg), objectif: s.g,
+    douceurs: s.sweets.length, jour_avec_le_plus_de_douceurs: top ? dayName(top[0]) + ' (' + top[1] + ' douceurs)' : '',
+    activite_min: s.actMin, kcal_brulees: s.actKcal,
+    journee_la_plus_equilibree: s.best ? dayName(s.best.d) : '',
+    jour_au_dessus_de_l_objectif: kcalJour && kcalJour.ate > kcalJour.bud * 1.05 ? dayName(kcalJour.d) : '',
+    detail_par_jour: s.done.map(x => ({ jour: dayName(x.d), mange: x.ate, budget_du_jour: x.bud, sport: x.brule, dans_l_objectif: x.ate <= x.bud * 1.05, douceurs: parJour[x.d] || 0 })) };
 }
 function recapLocal(mon) {
   const s = weekStats(mon), st = recapStats(mon);
   if (!s.done.length) return 'Pas assez de repas notés pour un récap. On se retrouve lundi prochain 🙂';
   const parts = [];
   parts.push(s.ok >= 5 ? `${s.ok} jours sur ${s.done.length} dans l'objectif. Franchement, chapeau 🎩` : `${s.ok} jours sur ${s.done.length} dans l'objectif. La régularité arrive, on garde le cap 🌱`);
-  if (st.douceurs) parts.push(st.douceurs >= 4 ? `${st.douceurs} douceurs cette semaine, mention spéciale à ${st.jour_le_plus_gourmand.split(' ')[0]}. On a vu 👀` : `${st.douceurs} petit${st.douceurs > 1 ? 's' : ''} plaisir${st.douceurs > 1 ? 's' : ''} sucré${st.douceurs > 1 ? 's' : ''}. Raisonnable, on valide 🍫`);
+  if (st.douceurs) parts.push(st.douceurs >= 4 ? `${st.douceurs} douceurs cette semaine, mention spéciale à ${st.jour_avec_le_plus_de_douceurs.split(' ')[0]}. On a vu 👀` : `${st.douceurs} petit${st.douceurs > 1 ? 's' : ''} plaisir${st.douceurs > 1 ? 's' : ''} sucré${st.douceurs > 1 ? 's' : ''}. Raisonnable, on valide 🍫`);
   parts.push(s.actMin ? `Tu as bougé ${s.actMin} minutes. Tes baskets te remercient 👟` : 'Tes baskets se demandent où tu étais cette semaine 👟');
   if (s.best) parts.push(`Ta journée la plus équilibrée : ${dayName(s.best.d)}.`);
   return parts.join(' ');
 }
 let recapBusy = false;
+if (!D.recapV2) { D.recaps = {}; D.recapV2 = true; save(); }
 async function fetchRecap(mon) {
   if (recapBusy || D.recaps[mon] || !navigator.onLine || !weekStats(mon).done.length) return;
   recapBusy = true;
